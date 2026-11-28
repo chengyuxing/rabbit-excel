@@ -2,7 +2,6 @@ package com.github.chengyuxing.excel.type;
 
 import com.github.chengyuxing.common.tree.Tree;
 import com.github.chengyuxing.common.tree.Node;
-import com.github.chengyuxing.excel.ExcelUtils;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.jetbrains.annotations.NotNull;
@@ -117,7 +116,7 @@ public class HeaderConfig {
      * @return Header
      */
     public HeaderConfig addColumn(@NotNull String text, @NotNull String field, @Nullable CellRangeAddress address, @Nullable CellStyle style) {
-        if (!isField(field)) {
+        if (!isFieldMapping(field)) {
             throw new IllegalArgumentException("field must not start or end with #");
         }
         configureColumn(field, text, address, style);
@@ -149,7 +148,7 @@ public class HeaderConfig {
     public @Unmodifiable List<Column> retrieveFieldColumns() {
         List<Column> columns = new ArrayList<>();
         for (Column column : this.columns) {
-            if (isField(column.getField())) {
+            if (isFieldMapping(column.getField())) {
                 columns.add(column);
             }
         }
@@ -161,19 +160,15 @@ public class HeaderConfig {
     }
 
     public boolean hasFieldMapping() {
-        return columns.stream().anyMatch(c -> isField(c.getField()));
-    }
-
-    public boolean hasStyle() {
-        return columns.stream().anyMatch(c -> c.style != null);
+        return columns.stream().anyMatch(c -> isFieldMapping(c.getField()));
     }
 
     public @Unmodifiable List<Column> getColumns() {
         return Collections.unmodifiableList(columns);
     }
 
-    private static boolean isField(String field) {
-        return (!field.startsWith("#") && !field.endsWith("#")) && !ExcelUtils.isFormulaTemplate(field);
+    private static boolean isFieldMapping(String field) {
+        return !field.startsWith("#") && !field.endsWith("#");
     }
 
     public static class DataNode extends Node<DataNode, String> {

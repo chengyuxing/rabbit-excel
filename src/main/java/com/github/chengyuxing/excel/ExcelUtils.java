@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,14 +24,16 @@ public class ExcelUtils {
     private static final Logger log = LoggerFactory.getLogger(ExcelUtils.class);
     public static final String FORMULA_PREFIX = "{{";
     public static final String FORMULA_SUFFIX = "}}";
-    public static final Pattern FORMULA_FIELD_COLUMN_PATTERN = Pattern.compile("\\[(?<field>" + KeyExpressionParser.VAR_KEY_PATTERN + ")]");
+    public static final Pattern FORMULA_FIELD_COLUMN_PATTERN = Pattern.compile("\\[(?<field>" + KeyExpressionParser.VAR_KEY_PATTERN.pattern() + ")]");
+    private static final Pattern FORMULA_FIELD_OR_STRING_PATTERN = Pattern.compile(
+            "\"(?:[^\"]|\"\")*\"|" + FORMULA_FIELD_COLUMN_PATTERN.pattern());
 
     public static void setCellObject(Cell cell, Object value) {
         if (value == null) return;
         if (value instanceof String) {
             String s = ((String) value).trim();
             if (s.startsWith(FORMULA_PREFIX) && s.endsWith(FORMULA_SUFFIX)) {
-                String formula = s.substring(2, s.length() - 2).trim().toUpperCase();
+                String formula = s.substring(2, s.length() - 2).trim();
                 try {
                     cell.setCellFormula(formula);
                 } catch (Exception e) {
@@ -102,11 +105,18 @@ public class ExcelUtils {
     }
 
     public static String parseFieldFormula(String formula, Map<String, Integer> fieldIndexes, int rowNumber) {
-        Matcher matcher = FORMULA_FIELD_COLUMN_PATTERN.matcher(formula);
+        return parseFieldFormula(formula, fieldIndexes::get, rowNumber);
+    }
+
+    public static String parseFieldFormula(String formula, Function<String, Integer> fieldIndex, int rowNumber) {
+        Matcher matcher = FORMULA_FIELD_OR_STRING_PATTERN.matcher(formula);
         StringBuffer sb = new StringBuffer();
         while (matcher.find()) {
             String field = matcher.group("field");
-            Integer columnIndex = fieldIndexes.get(field);
+            if (field == null) {
+                continue;
+            }
+            Integer columnIndex = fieldIndex.apply(field);
             if (columnIndex != null) {
                 matcher.appendReplacement(sb, CellReference.convertNumToColString(columnIndex) + rowNumber);
             } else {
