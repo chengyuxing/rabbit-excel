@@ -1,197 +1,212 @@
 package com.github.chengyuxing.excel.type;
 
+import com.github.chengyuxing.common.tree.Tree;
+import com.github.chengyuxing.common.tree.Node;
+import com.github.chengyuxing.excel.ExcelUtils;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Excel header builder.
  */
 public class HeaderConfig {
-    private final List<RowConfig> rows = new ArrayList<>();
-    private int maxColumnNumber = 0;
-    private int nextRowNumber = 0;
+    private final List<Column> columns = new ArrayList<>();
+    private int maxRowIndex = -1;
+    private int maxColumnIndex = -1;
+
+    public static HeaderConfig builder() {
+        return new HeaderConfig();
+    }
 
     /**
-     * Add one row.
+     * Builds a header from the tree's roots, preserving sibling order.
+     * Groups span their descendant columns, and leaves extend to the last header row.
      *
-     * @param row row
-     * @return XHeader
+     * @param tree the source tree
+     * @return the layout starting at A1
      */
-    public HeaderConfig add(RowConfig row) {
-        row.layoutAutoRows(nextRowNumber);
-        nextRowNumber = Math.max(nextRowNumber, row.getMaxRowNumber() + 1);
-        maxColumnNumber = Math.max(maxColumnNumber, row.getMaxColumnNumber());
-        rows.add(row);
+    public static HeaderConfig ofTree(@NotNull Tree<DataNode, String> tree) {
+        Objects.requireNonNull(tree, "tree must not be null");
+        Map<String, CellRangeAddress> ranges = new LinkedHashMap<>();
+        layoutTree(tree.getRoots(), 0, 0, ranges);
+
+        int lastRow = ranges.values().stream().mapToInt(CellRangeAddress::getFirstRow).max().orElse(-1);
+        HeaderConfig header = new HeaderConfig();
+        ranges.forEach((id, range) -> {
+            DataNode node = tree.getNode(id);
+            if (node.viewChildren().isEmpty()) {
+                range.setLastRow(lastRow);
+            }
+            String field = node.getField();
+            if (field == null) {
+                header.addColumn(node.getText(), range, node.retrieveStyle());
+            } else {
+                header.addColumn(node.getText(), field, range, node.retrieveStyle());
+            }
+        });
+        return header;
+    }
+
+    private static int layoutTree(List<DataNode> nodes, int row, int column, Map<String, CellRangeAddress> ranges) {
+        for (DataNode node : nodes) {
+            CellRangeAddress range = new CellRangeAddress(row, row, column, column);
+            ranges.put(node.getId(), range);
+            List<DataNode> children = node.viewChildren();
+            if (children.isEmpty()) {
+                column++;
+            } else {
+                column = layoutTree(children, row + 1, column, ranges);
+                range.setLastColumn(column - 1);
+            }
+        }
+        return column;
+    }
+
+    protected void configureColumn(@NotNull String field, @NotNull String text, @Nullable CellRangeAddress address, @Nullable CellStyle style) {
+        Objects.requireNonNull(field, "field must not be null");
+        Objects.requireNonNull(text, "text must not be null");
+        final CellRangeAddress range;
+        if (address != null) {
+            range = address;
+        } else if (columns.isEmpty()) {
+            range = new CellRangeAddress(0, 0, 0, 0);
+        } else {
+            CellRangeAddress last = CellRangeAddress.valueOf(columns.get(columns.size() - 1).getAddress());
+            int row = last.getFirstRow();
+            int nextColumn = last.getLastColumn() + 1;
+            range = new CellRangeAddress(row, row, nextColumn, nextColumn);
+        }
+
+        String formattedAddress = range.formatAsString();
+        for (Column existing : columns) {
+            String existingAddress = existing.getAddress();
+            if (range.intersects(CellRangeAddress.valueOf(existingAddress))) {
+                throw new IllegalArgumentException(
+                        "Header range " + formattedAddress + " overlaps " + existingAddress);
+            }
+        }
+        Column column = new Column(field, text, formattedAddress);
+        column.configureStyle(style);
+        columns.add(column);
+        maxRowIndex = Math.max(maxRowIndex, range.getLastRow());
+        maxColumnIndex = Math.max(maxColumnIndex, range.getLastColumn());
+    }
+
+    /**
+     * Add data field column config to header object.
+     *
+     * @param text    display name
+     * @param field   data field name or Excel formula based on data field e.g. <code>{{([math]+[en]+[zh])/3}}</code>
+     * @param address cell address like Excel standard format<br>
+     *                e.g. {@code A1:F3}:
+     *                <blockquote>
+     *                <pre>CellRangeAddress.valueOf("A1:F3")</pre>
+     *                </blockquote>
+     *                if null ,next address column index will be incremented by the previous address.
+     * @param style   cell style
+     * @return Header
+     */
+    public HeaderConfig addColumn(@NotNull String text, @NotNull String field, @Nullable CellRangeAddress address, @Nullable CellStyle style) {
+        if (!isField(field)) {
+            throw new IllegalArgumentException("field must not start or end with #");
+        }
+        configureColumn(field, text, address, style);
         return this;
     }
 
-    public boolean isEmpty() {
-        return rows.isEmpty();
-    }
-
     /**
-     * Get header max row number.
+     * Add basic column config to the header object.
      *
-     * @return max row number
+     * @param text    display name
+     * @param address cell address like Excel standard format
+     * @param style   cell style
+     * @return Header
+     * @see #addColumn(String, String, CellRangeAddress, CellStyle)
      */
-    public int getNextRowNumber() {
-        return nextRowNumber;
+    public HeaderConfig addColumn(@NotNull String text, @Nullable CellRangeAddress address, @Nullable CellStyle style) {
+        configureColumn("#" + columns.size() + "#", text, address, style);
+        return this;
     }
 
-    void setNextRowNumber(int nextRowNumber) {
-        this.nextRowNumber = nextRowNumber;
+    public int getMaxColumnIndex() {
+        return maxColumnIndex;
     }
 
-    /**
-     * Get header max column number.
-     *
-     * @return max column number
-     */
-    public int getMaxColumnNumber() {
-        return maxColumnNumber;
+    public int getMaxRowIndex() {
+        return maxRowIndex;
     }
 
-    void setMaxColumnNumber(int maxColumnNumber) {
-        this.maxColumnNumber = maxColumnNumber;
+    public @Unmodifiable List<Column> retrieveFieldColumns() {
+        List<Column> columns = new ArrayList<>();
+        for (Column column : this.columns) {
+            if (isField(column.getField())) {
+                columns.add(column);
+            }
+        }
+        return Collections.unmodifiableList(columns);
     }
 
-    /**
-     * Get header data rows.
-     *
-     * @return header data rows
-     */
-    public List<RowConfig> getRows() {
-        return rows;
+    public boolean checkEmpty() {
+        return columns.isEmpty();
     }
 
-    /**
-     * Generate HeaderConfig by data object without style.
-     *
-     * @param configData config data object
-     * @return HeaderConfig
-     */
-    public static HeaderConfig fromData(HeaderConfigData configData) {
-        HeaderConfig headerConfig = new HeaderConfig();
-        headerConfig.setMaxColumnNumber(configData.getMaxColumnNumber());
-        headerConfig.setNextRowNumber(configData.getNextRowNumber());
-        configData.getRows().forEach(rd -> {
-            RowConfig rowConfig = new RowConfig();
-            rowConfig.setHasFieldMap(rd.isHasFieldMap());
-            rowConfig.setMaxColumnNumber(rd.getMaxColumnNumber());
-            rowConfig.setMaxRowNumber(rd.getMaxRowNumber());
-            rd.getCells().forEach(ccd -> {
-                        CellConfig cc = new CellConfig(ccd.getField(), ccd.getText(), CellRangeAddress.valueOf(ccd.getAddress()), null);
-                        rowConfig.getCells().add(cc);
-                    }
-            );
-            headerConfig.getRows().add(rowConfig);
-        });
-        return headerConfig;
+    public boolean hasFieldMapping() {
+        return columns.stream().anyMatch(c -> isField(c.getField()));
     }
 
-    /**
-     * Convert the HeaderConfig to data for serializable.
-     *
-     * @return HeaderConfig data object
-     */
-    public HeaderConfigData toData() {
-        HeaderConfigData headerConfigData = new HeaderConfigData();
-        List<RowConfigData> data = rows.stream().map(rc -> {
-            RowConfigData rowConfigData = new RowConfigData();
-            List<CellConfigData> cells = rc.getCells().stream().map(cell -> {
-                CellConfigData cellConfigData = new CellConfigData();
-                cellConfigData.setAddress(cell.getAddress().formatAsString());
-                cellConfigData.setField(cell.getField());
-                cellConfigData.setText(cell.getText());
-                return cellConfigData;
-            }).collect(Collectors.toList());
-            rowConfigData.setCells(cells);
-            rowConfigData.setHasFieldMap(rc.isHasFieldMap());
-            rowConfigData.setMaxColumnNumber(rc.getMaxColumnNumber());
-            rowConfigData.setMaxRowNumber(rc.getMaxRowNumber());
-            return rowConfigData;
-        }).collect(Collectors.toList());
-        headerConfigData.setRows(data);
-        headerConfigData.setMaxColumnNumber(getMaxColumnNumber());
-        headerConfigData.setNextRowNumber(getNextRowNumber());
-        return headerConfigData;
+    public boolean hasStyle() {
+        return columns.stream().anyMatch(c -> c.style != null);
     }
 
-    public static class HeaderConfigData {
-        private List<RowConfigData> rows = new ArrayList<>();
-        private int maxColumnNumber = 0;
-        private int nextRowNumber = 0;
-
-        public List<RowConfigData> getRows() {
-            return rows;
-        }
-
-        public void setRows(List<RowConfigData> rows) {
-            this.rows = rows;
-        }
-
-        public int getMaxColumnNumber() {
-            return maxColumnNumber;
-        }
-
-        public void setMaxColumnNumber(int maxColumnNumber) {
-            this.maxColumnNumber = maxColumnNumber;
-        }
-
-        public int getNextRowNumber() {
-            return nextRowNumber;
-        }
-
-        public void setNextRowNumber(int nextRowNumber) {
-            this.nextRowNumber = nextRowNumber;
-        }
+    public @Unmodifiable List<Column> getColumns() {
+        return Collections.unmodifiableList(columns);
     }
 
-    public static class RowConfigData {
-        private List<CellConfigData> cells = new ArrayList<>();
-        private boolean hasFieldMap = false;
-        private int maxRowNumber = 0;
-        private int maxColumnNumber = 0;
-
-        public List<CellConfigData> getCells() {
-            return cells;
-        }
-
-        public void setCells(List<CellConfigData> cells) {
-            this.cells = cells;
-        }
-
-        public boolean isHasFieldMap() {
-            return hasFieldMap;
-        }
-
-        public void setHasFieldMap(boolean hasFieldMap) {
-            this.hasFieldMap = hasFieldMap;
-        }
-
-        public int getMaxRowNumber() {
-            return maxRowNumber;
-        }
-
-        public void setMaxRowNumber(int maxRowNumber) {
-            this.maxRowNumber = maxRowNumber;
-        }
-
-        public int getMaxColumnNumber() {
-            return maxColumnNumber;
-        }
-
-        public void setMaxColumnNumber(int maxColumnNumber) {
-            this.maxColumnNumber = maxColumnNumber;
-        }
+    private static boolean isField(String field) {
+        return (!field.startsWith("#") && !field.endsWith("#")) && !ExcelUtils.isFormulaTemplate(field);
     }
 
-    public static class CellConfigData {
-        private String field;
+    public static class DataNode extends Node<DataNode, String> {
         private String text;
-        private String address;
+        private String field;
+        private CellStyle style;
+
+        protected DataNode() {
+        }
+
+        public DataNode(@NotNull String id, @Nullable String pid) {
+            super(id, pid);
+        }
+
+        public static DataNode of(@NotNull String id, @Nullable String pid, @NotNull String text, @Nullable String field) {
+            DataNode node = new DataNode(id, pid);
+            node.setText(text);
+            node.setField(field);
+            return node;
+        }
+
+        public static DataNode of(@NotNull String id, @Nullable String pid, @NotNull String text) {
+            return of(id, pid, text, null);
+        }
+
+        public String getText() {
+            return text;
+        }
+
+        public void setText(@NotNull String text) {
+            Objects.requireNonNull(text, "text must not be null");
+            this.text = text;
+        }
 
         public String getField() {
             return field;
@@ -201,20 +216,52 @@ public class HeaderConfig {
             this.field = field;
         }
 
-        public String getText() {
-            return text;
+        public CellStyle retrieveStyle() {
+            return style;
         }
 
-        public void setText(String text) {
+        public DataNode configureStyle(CellStyle style) {
+            this.style = style;
+            return this;
+        }
+    }
+
+    public static class Column {
+        private String field;
+        private String text;
+        private String address;
+        private CellStyle style;
+
+        protected Column() {
+        }
+
+        public Column(@NotNull String field, @NotNull String text, @NotNull String address) {
+            Objects.requireNonNull(field, "field must not be null");
+            Objects.requireNonNull(text, "text must not be null");
+            Objects.requireNonNull(address, "address must not be null");
+            this.field = field;
             this.text = text;
+            this.address = address;
         }
 
         public String getAddress() {
             return address;
         }
 
-        public void setAddress(String address) {
-            this.address = address;
+        public String getField() {
+            return field;
+        }
+
+        public String getText() {
+            return text;
+        }
+
+        public @Nullable CellStyle retrieveStyle() {
+            return style;
+        }
+
+        public void configureStyle(CellStyle style) {
+            this.style = style;
         }
     }
 }

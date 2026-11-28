@@ -1,4 +1,4 @@
-package com.github.chengyuxing.excel.style.props;
+package com.github.chengyuxing.excel.style;
 
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.IndexedColors;

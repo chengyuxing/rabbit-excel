@@ -2,7 +2,7 @@ package com.github.chengyuxing.excel.type;
 
 import com.github.chengyuxing.common.DataRow;
 import com.github.chengyuxing.common.TiFunction;
-import com.github.chengyuxing.excel.style.StyleConfig;
+import org.apache.poi.ss.usermodel.CellStyle;
 
 import java.util.HashMap;
 import java.util.List;
@@ -13,12 +13,12 @@ import java.util.Map;
  */
 public class SheetConfig {
     private String name;
-    private HeaderConfig headerConfig;
+    private HeaderConfig header;
     private List<DataRow> data;
     private final Map<String, Integer> fieldColumnWidths = new HashMap<>();
     private final Map<Integer, Integer> indexColumnWidths = new HashMap<>();
-    private TiFunction<DataRow, String, Coord, CellAttr> cellAttr;
-    private StyleConfig headerStyle;
+    private CellStyle defaultHeaderStyle;
+    private TiFunction<DataRow, String, Coord, CellAttributes> dataCellAttributes;
 
     SheetConfig() {
     }
@@ -35,22 +35,8 @@ public class SheetConfig {
         SheetConfig sheet = new SheetConfig();
         sheet.setName(name);
         sheet.setData(data);
-        sheet.setXHeader(header);
+        sheet.setHeader(header);
         return sheet;
-    }
-
-    /**
-     * Returns a sheet data container with initial args.
-     *
-     * @param name   sheet name
-     * @param data   data
-     * @param header header
-     * @return XSheet
-     */
-    public static SheetConfig of(String name, List<DataRow> data, RowConfig header) {
-        HeaderConfig headerConfig = new HeaderConfig();
-        headerConfig.add(header);
-        return of(name, data, headerConfig);
     }
 
     /**
@@ -61,7 +47,7 @@ public class SheetConfig {
      * @return XSheet
      */
     public static SheetConfig of(String name, List<DataRow> data) {
-        return of(name, data, new HeaderConfig());
+        return of(name, data, HeaderConfig.builder());
     }
 
     public SheetConfig columnWidth(String field, int width) {
@@ -82,12 +68,12 @@ public class SheetConfig {
         this.indexColumnWidths.putAll(columnWidths);
     }
 
-    public StyleConfig getHeaderStyle() {
-        return headerStyle;
+    public CellStyle retrieveDefaultHeaderStyle() {
+        return defaultHeaderStyle;
     }
 
-    public void setHeaderStyle(StyleConfig headerStyle) {
-        this.headerStyle = headerStyle;
+    public void configureDefaultHeaderStyle(CellStyle style) {
+        this.defaultHeaderStyle = style;
     }
 
     public List<DataRow> getData() {
@@ -106,12 +92,12 @@ public class SheetConfig {
         this.name = name;
     }
 
-    public HeaderConfig getXHeader() {
-        return headerConfig;
+    public HeaderConfig getHeader() {
+        return header;
     }
 
-    void setXHeader(HeaderConfig headerConfig) {
-        this.headerConfig = headerConfig;
+    public void setHeader(HeaderConfig header) {
+        this.header = header;
     }
 
     public Map<String, Integer> getFieldColumnWidths() {
@@ -122,11 +108,11 @@ public class SheetConfig {
         return indexColumnWidths;
     }
 
-    public TiFunction<DataRow, String, Coord, CellAttr> getCellAttr() {
-        return cellAttr;
+    public TiFunction<DataRow, String, Coord, CellAttributes> retrieveDataCellAttributes() {
+        return dataCellAttributes;
     }
 
-    public void setCellAttr(TiFunction<DataRow, String, Coord, CellAttr> cellAttr) {
-        this.cellAttr = cellAttr;
+    public void configureDataCellAttributes(TiFunction<DataRow, String, Coord, CellAttributes> cellAttributes) {
+        this.dataCellAttributes = cellAttributes;
     }
 }

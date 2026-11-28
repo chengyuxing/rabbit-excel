@@ -1,7 +1,12 @@
-package com.github.chengyuxing.excel.io;
+package com.github.chengyuxing.excel;
 
+import com.github.chengyuxing.common.script.ast.impl.KeyExpressionParser;
+import com.github.chengyuxing.excel.style.Border;
+import com.github.chengyuxing.excel.style.FillGround;
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.RichTextString;
+import org.apache.poi.ss.util.CellReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -10,11 +15,15 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ExcelUtils {
     private static final Logger log = LoggerFactory.getLogger(ExcelUtils.class);
     public static final String FORMULA_PREFIX = "{{";
     public static final String FORMULA_SUFFIX = "}}";
+    public static final Pattern FORMULA_FIELD_COLUMN_PATTERN = Pattern.compile("\\[(?<field>" + KeyExpressionParser.VAR_KEY_PATTERN + ")]");
 
     public static void setCellObject(Cell cell, Object value) {
         if (value == null) return;
@@ -86,5 +95,46 @@ public class ExcelUtils {
             return;
         }
         cell.setCellValue(value.toString());
+    }
+
+    public static boolean isFormulaTemplate(String s) {
+        return s.startsWith(FORMULA_PREFIX) && s.endsWith(FORMULA_SUFFIX);
+    }
+
+    public static String parseFieldFormula(String formula, Map<String, Integer> fieldIndexes, int rowNumber) {
+        Matcher matcher = FORMULA_FIELD_COLUMN_PATTERN.matcher(formula);
+        StringBuffer sb = new StringBuffer();
+        while (matcher.find()) {
+            String field = matcher.group("field");
+            Integer columnIndex = fieldIndexes.get(field);
+            if (columnIndex != null) {
+                matcher.appendReplacement(sb, CellReference.convertNumToColString(columnIndex) + rowNumber);
+            } else {
+                matcher.appendReplacement(sb, matcher.group());
+            }
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    public static void setBackground(CellStyle style, FillGround background) {
+        style.setFillBackgroundColor(background.getColor().getIndex());
+        style.setFillPattern(background.getFill());
+    }
+
+    public static void setForeground(CellStyle style, FillGround foreground) {
+        style.setFillForegroundColor(foreground.getColor().getIndex());
+        style.setFillPattern(foreground.getFill());
+    }
+
+    public static void setBorder(CellStyle style, Border border) {
+        style.setBorderBottom(border.getBorderStyle());
+        style.setBorderTop(border.getBorderStyle());
+        style.setBorderRight(border.getBorderStyle());
+        style.setBorderLeft(border.getBorderStyle());
+        style.setBottomBorderColor(border.getBorderColor().getIndex());
+        style.setTopBorderColor(border.getBorderColor().getIndex());
+        style.setLeftBorderColor(border.getBorderColor().getIndex());
+        style.setRightBorderColor(border.getBorderColor().getIndex());
     }
 }

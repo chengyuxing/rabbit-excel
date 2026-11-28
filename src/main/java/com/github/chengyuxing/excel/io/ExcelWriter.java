@@ -3,8 +3,9 @@ package com.github.chengyuxing.excel.io;
 import com.github.chengyuxing.common.DataRow;
 import com.github.chengyuxing.common.TiFunction;
 import com.github.chengyuxing.common.io.IOutput;
-import com.github.chengyuxing.excel.style.StyleConfig;
+import com.github.chengyuxing.excel.ExcelUtils;
 import com.github.chengyuxing.excel.type.*;
+import com.github.chengyuxing.excel.type.HeaderConfig;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
@@ -35,8 +36,8 @@ public class ExcelWriter implements IOutput, AutoCloseable {
      *
      * @return empty cell style
      */
-    public StyleConfig createStyle() {
-        return new StyleConfig(workbook.createCellStyle());
+    public CellStyle createStyle() {
+        return workbook.createCellStyle();
     }
 
     /**
@@ -52,7 +53,7 @@ public class ExcelWriter implements IOutput, AutoCloseable {
      * Append more than one sheets ready to save.
      *
      * @param sheetConfig sheet
-     * @param more   more sheet
+     * @param more        more sheet
      * @return ExcelWriter
      */
     public ExcelWriter add(SheetConfig sheetConfig, SheetConfig... more) {
@@ -104,60 +105,155 @@ public class ExcelWriter implements IOutput, AutoCloseable {
     }
 
     /**
-     * Write data to sheet.
+     * Create header and write data.
      *
-     * @param sheet  sheet
-     * @param sheetConfig sheet data container
+     * @param sheet       sheet
+     * @param sheetConfig config
      */
     protected void writeSheet(Sheet sheet, SheetConfig sheetConfig) {
-        HeaderConfig headerConfig = sheetConfig.getXHeader();
-        List<DataRow> data = sheetConfig.getData();
-        if (data != null && !data.isEmpty()) {
-            List<String> fields = buildHeaderSpecial(sheet, headerConfig, data.get(0).names(), sheetConfig.getHeaderStyle());
-            int columnCount = headerConfig.getMaxColumnNumber() + 1;
-            if (headerConfig.isEmpty()) {
-                columnCount = data.get(0).size();
-            }
-            for (int i = 0; i < data.size(); i++) {
-                Row row = sheet.createRow(headerConfig.getNextRowNumber() + i);
-                DataRow item = data.get(i);
-                for (int j = 0; j < columnCount; j++) {
-                    Cell cell = row.createCell(j);
-                    String field = fields.get(j);
-                    Object value = item.get(field);
-                    setCellValue(cell, value);
-
-                    TiFunction<DataRow, String, Coord, CellAttr> caFn = sheetConfig.getCellAttr();
-                    if (caFn != null) {
-                        CellAttr attr = caFn.apply(item, field, new Coord(i, j));
-                        if (attr != null) {
-                            CellRangeAddress address = attr.getCellRangeAddress();
-                            if (address != null) {
-                                sheet.addMergedRegion(address);
-                            }
-                            StyleConfig style = attr.getCellStyle();
-                            if (style != null) {
-                                cell.setCellStyle(style.getStyle());
-                            }
-                        }
-                    }
-                }
-            }
+        HeaderConfig header = sheetConfig.getHeader();
+        List<DataRow> body = sheetConfig.getData();
+        if (body == null || body.isEmpty()) {
+            return;
+        }
+        int columnCount;
+        if (header.checkEmpty()) {
+            buildWithoutHeader(sheet, sheetConfig);
+            columnCount = body.get(0).size();
         } else {
-            buildHeaderSpecial(sheet, headerConfig, Collections.emptyList(), sheetConfig.getHeaderStyle());
+            buildWithHeader(sheet, sheetConfig);
+            columnCount = header.getMaxColumnIndex() + 1;
         }
         // if big excel writer, do not set column width
         if (workbook instanceof SXSSFWorkbook) {
             return;
         }
-        if (headerConfig.isEmpty()) {
-            if (data != null && !data.isEmpty()) {
-                autoColumnWidth(sheet, data.get(0).size());
-            }
-        } else {
-            autoColumnWidth(sheet, headerConfig);
-        }
+        autoColumnWidth(sheet, columnCount);
         manualColumnWidth(sheet, sheetConfig);
+    }
+
+    protected void buildWithHeader(Sheet sheet, SheetConfig sheetConfig) {
+        HeaderConfig header = sheetConfig.getHeader();
+        for (int i = 0; i <= header.getMaxRowIndex(); i++) {
+            Row row = sheet.createRow(i);
+            for (int j = 0; j <= header.getMaxColumnIndex(); j++) {
+                row.createCell(j);
+            }
+        }
+        boolean hasColumnStyle = header.hasStyle();
+        CellStyle defaultStyle = sheetConfig.retrieveDefaultHeaderStyle();
+        for (int i = 0; i < header.getColumns().size(); i++) {
+            HeaderConfig.Column column = header.getColumns().get(i);
+            CellRangeAddress address = CellRangeAddress.valueOf(column.getAddress());
+            if (address.getFirstRow() != address.getLastRow() || address.getFirstColumn() != address.getLastColumn()) {
+                sheet.addMergedRegion(address);
+            }
+            Row row = sheet.getRow(address.getFirstRow());
+            Cell cell = row.getCell(address.getFirstColumn());
+            cell.setCellValue(column.getText());
+            if (hasColumnStyle) {
+                CellStyle style = column.retrieveStyle();
+                if (style != null) {
+                    cell.setCellStyle(style);
+                }
+            } else if (defaultStyle != null) {
+                cell.setCellStyle(defaultStyle);
+            }
+        }
+        List<DataRow> body = sheetConfig.getData();
+        if (header.hasFieldMapping()) {
+            List<HeaderConfig.Column> fieldColumns = header.retrieveFieldColumns();
+            Map<Integer, HeaderConfig.Column> indexedColumns = indexedColumns(fieldColumns);
+            Map<String, Integer> fieldIndexes = fieldIndexMapping(fieldColumns);
+            for (int i = 0; i < body.size(); i++) {
+                int startRowIndex = header.getMaxRowIndex() + 1 + i;
+                Row row = sheet.createRow(startRowIndex);
+                DataRow item = body.get(i);
+                for (int j = 0; j <= header.getMaxColumnIndex(); j++) {
+                    Cell cell = row.createCell(j);
+                    HeaderConfig.Column column = indexedColumns.get(j);
+                    if (column == null) continue;
+                    String field = column.getField();
+                    Object value = ExcelUtils.isFormulaTemplate(field)
+                            ? ExcelUtils.parseFieldFormula(field, fieldIndexes, startRowIndex + 1)
+                            : item.get(field);
+                    setCellValue(cell, value);
+                    configureCell(sheet, sheetConfig, item, i, j, cell, field);
+                }
+            }
+            return;
+        }
+        buildSimpleDataBody(body, sheet, sheetConfig, header.getMaxRowIndex() + 1);
+    }
+
+    protected void buildWithoutHeader(Sheet sheet, SheetConfig sheetConfig) {
+        List<DataRow> body = sheetConfig.getData();
+        List<String> fields = body.get(0).names();
+        Row headerRow = sheet.createRow(0);
+        CellStyle style = sheetConfig.retrieveDefaultHeaderStyle();
+        for (int i = 0; i < fields.size(); i++) {
+            Cell cell = headerRow.createCell(i);
+            cell.setCellValue(fields.get(i));
+            if (style != null) {
+                cell.setCellStyle(style);
+            }
+        }
+        buildSimpleDataBody(body, sheet, sheetConfig, 1);
+    }
+
+    protected void buildSimpleDataBody(List<DataRow> body, Sheet sheet, SheetConfig sheetConfig, int startRowIndex) {
+        List<String> fields = body.get(0).names();
+        for (int i = 0; i < body.size(); i++) {
+            Row row = sheet.createRow(startRowIndex + i);
+            DataRow item = body.get(i);
+            for (int j = 0; j < fields.size(); j++) {
+                Cell cell = row.createCell(j);
+                String field = fields.get(j);
+                Object value = item.get(field);
+                setCellValue(cell, value);
+                configureCell(sheet, sheetConfig, item, i, j, cell, field);
+            }
+        }
+    }
+
+    protected void configureCell(Sheet sheet, SheetConfig sheetConfig, DataRow item, int i, int j, Cell cell, String field) {
+        TiFunction<DataRow, String, Coord, CellAttributes> func = sheetConfig.retrieveDataCellAttributes();
+        if (func == null) return;
+        CellAttributes attributes = func.apply(item, field, new Coord(i, j));
+        if (attributes == null) return;
+        if (attributes.getCellRangeAddress() != null) {
+            CellRangeAddress address = CellRangeAddress.valueOf(attributes.getCellRangeAddress());
+            sheet.addMergedRegion(address);
+        }
+        CellStyle style = attributes.retrieveStyle();
+        if (style != null) {
+            cell.setCellStyle(style);
+        }
+    }
+
+    protected Map<Integer, HeaderConfig.Column> indexedColumns(List<HeaderConfig.Column> columns) {
+        Map<Integer, HeaderConfig.Column> fieldIndexMapping = new HashMap<>();
+        columns.forEach(column -> {
+            CellRangeAddress address = CellRangeAddress.valueOf(column.getAddress());
+            if (fieldIndexMapping.containsKey(address.getFirstColumn())) {
+                throw new IllegalStateException("two fields have same column");
+            }
+            fieldIndexMapping.put(address.getFirstColumn(), column);
+        });
+        return fieldIndexMapping;
+    }
+
+    protected Map<String, Integer> fieldIndexMapping(List<HeaderConfig.Column> columns) {
+        Map<String, Integer> fieldIndexMapping = new HashMap<>();
+        columns.forEach(column -> {
+            String field = column.getField();
+            if (fieldIndexMapping.containsKey(field)) {
+                throw new IllegalStateException("two fields have same column");
+            }
+            CellRangeAddress address = CellRangeAddress.valueOf(column.getAddress());
+            fieldIndexMapping.put(field, address.getFirstColumn());
+        });
+        return fieldIndexMapping;
     }
 
     protected void setCellValue(Cell cell, Object value) {
@@ -165,116 +261,27 @@ public class ExcelWriter implements IOutput, AutoCloseable {
     }
 
     protected void manualColumnWidth(Sheet sheet, SheetConfig sheetConfig) {
-        HeaderConfig headerConfig = sheetConfig.getXHeader();
-        Map<String, Integer> fieldWidths = sheetConfig.getFieldColumnWidths();
-        Map<Integer, Integer> indexWidths = sheetConfig.getIndexColumnWidths();
-        if (!fieldWidths.isEmpty()) {
-            for (RowConfig rowConfig : headerConfig.getRows()) {
-                for (CellConfig cellConfig : rowConfig.getCells()) {
-                    if (fieldWidths.containsKey(cellConfig.getField())) {
-                        int idx = cellConfig.getAddress().getFirstColumn();
-                        int width = fieldWidths.get(cellConfig.getField());
-                        sheet.setColumnWidth(idx, width);
+        HeaderConfig header = sheetConfig.getHeader();
+        if (!header.checkEmpty() && header.hasFieldMapping()) {
+            Map<Integer, HeaderConfig.Column> fieldColumnMapping = indexedColumns(header.retrieveFieldColumns());
+            Map<String, Integer> fieldWidths = sheetConfig.getFieldColumnWidths();
+            for (int i = 0; i <= header.getMaxColumnIndex(); i++) {
+                HeaderConfig.Column column = fieldColumnMapping.get(i);
+                if (column != null) {
+                    Integer fieldWidth = fieldWidths.get(column.getField());
+                    if (fieldWidth != null) {
+                        sheet.setColumnWidth(i, fieldWidth);
                     }
                 }
             }
         }
-        if (!indexWidths.isEmpty()) {
-            indexWidths.forEach(sheet::setColumnWidth);
-        }
-    }
-
-    protected void autoColumnWidth(Sheet sheet, HeaderConfig headerConfig) {
-        for (RowConfig rowConfig : headerConfig.getRows()) {
-            for (CellConfig cellConfig : rowConfig.getCells()) {
-                sheet.autoSizeColumn(cellConfig.getAddress().getFirstColumn());
-            }
-        }
+        sheetConfig.getIndexColumnWidths().forEach(sheet::setColumnWidth);
     }
 
     protected void autoColumnWidth(Sheet sheet, int columnCount) {
         for (int i = 0; i < columnCount; i++) {
             sheet.autoSizeColumn(i);
         }
-    }
-
-    protected List<String> buildHeaderDefault(Sheet sheet, List<String> defaultHeaderFields, StyleConfig styleConfig) {
-        Row headerRow = sheet.createRow(0);
-        for (int i = 0; i < defaultHeaderFields.size(); i++) {
-            Cell cell = headerRow.createCell(i);
-            cell.setCellValue(defaultHeaderFields.get(i));
-            if (styleConfig != null) {
-                cell.setCellStyle(styleConfig.getStyle());
-            }
-        }
-        return defaultHeaderFields;
-    }
-
-    protected List<String> buildHeaderSpecial(Sheet sheet, HeaderConfig headerConfig, List<String> defaultHeaderFields, StyleConfig styleConfig) {
-        // just use DataRow's names default
-        if (headerConfig.isEmpty()) {
-            return buildHeaderDefault(sheet, defaultHeaderFields, styleConfig);
-        }
-        boolean hasFieldMap = false;
-        for (RowConfig rowConfig : headerConfig.getRows()) {
-            hasFieldMap = rowConfig.isHasFieldMap();
-        }
-
-        String[] fields = new String[0];
-        // if has no field mapping relation, use DataRow's names as default
-        if (!hasFieldMap) {
-            RowConfig rowConfig = new RowConfig();
-            int startRow = headerConfig.getNextRowNumber();
-            if (!defaultHeaderFields.isEmpty()) {
-                for (int i = 0; i < defaultHeaderFields.size(); i++) {
-                    rowConfig.add(defaultHeaderFields.get(i), new CellRangeAddress(startRow, startRow, i, i));
-                }
-                headerConfig.add(rowConfig);
-                fields = defaultHeaderFields.toArray(new String[0]);
-            }
-        } else {
-            // maybe header's length > dataRow's length
-            fields = new String[headerConfig.getMaxColumnNumber() + 1];
-            Arrays.fill(fields, "___");
-        }
-
-        // total rows
-        // create rows first.
-        for (int i = 0; i <= headerConfig.getNextRowNumber(); i++) {
-            sheet.createRow(i);
-        }
-        List<RowConfig> rowConfigs = headerConfig.getRows();
-        for (RowConfig rowConfig : rowConfigs) {
-            for (CellConfig cellConfig : rowConfig.getCells()) {
-                String key = cellConfig.getField();
-                CellRangeAddress address = cellConfig.getAddress();
-                if (hasFieldMap && rowConfig.isHasField(cellConfig.getField())) {
-                    if (fields.length > address.getFirstColumn()) {
-                        fields[address.getFirstColumn()] = key;
-                    }
-                }
-                // merge columns first
-                if (address.getFirstColumn() != address.getLastColumn() || address.getFirstRow() != address.getLastRow()) {
-                    sheet.addMergedRegion(address);
-                }
-                // get created row by actually row number
-                Row headerRow = sheet.getRow(address.getFirstRow());
-                Cell cell = headerRow.createCell(address.getFirstColumn());
-                cell.setCellValue(cellConfig.getText());
-
-                CellStyle style = null;
-                // cell style first
-                StyleConfig xCellStyle = cellConfig.getStyle();
-                if (xCellStyle != null) {
-                    style = xCellStyle.getStyle();
-                } else if (styleConfig != null) {
-                    // row style
-                    style = styleConfig.getStyle();
-                }
-                cell.setCellStyle(style);
-            }
-        }
-        return Arrays.asList(fields);
     }
 
     @Override

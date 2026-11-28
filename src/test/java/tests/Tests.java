@@ -1,14 +1,18 @@
 package tests;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.chengyuxing.common.DataRow;
+import com.github.chengyuxing.common.tree.Tree;
 import com.github.chengyuxing.excel.Excels;
 import com.github.chengyuxing.excel.io.BigExcelLineWriter;
+import com.github.chengyuxing.excel.ExcelUtils;
 import com.github.chengyuxing.excel.io.ExcelWriter;
-import com.github.chengyuxing.excel.style.StyleConfig;
-import com.github.chengyuxing.excel.style.props.Border;
-import com.github.chengyuxing.excel.style.props.FillGround;
+import com.github.chengyuxing.excel.style.Border;
+import com.github.chengyuxing.excel.style.FillGround;
 import com.github.chengyuxing.excel.type.*;
+import com.github.chengyuxing.excel.type.HeaderConfig;
+import com.healthmarketscience.jackcess.Column;
 import com.healthmarketscience.jackcess.Row;
 import com.healthmarketscience.jackcess.Table;
 import com.healthmarketscience.jackcess.*;
@@ -98,44 +102,27 @@ public class Tests {
 
         ExcelWriter writer = Excels.writer();
 
-        StyleConfig center = writer.createStyle();
-        center.setStyle(s -> {
-            s.setAlignment(HorizontalAlignment.CENTER);
-            s.setVerticalAlignment(VerticalAlignment.CENTER);
-        });
+        CellStyle center = writer.createStyle();
+        center.setAlignment(HorizontalAlignment.CENTER);
+        center.setVerticalAlignment(VerticalAlignment.CENTER);
 
-        StyleConfig seaBlue = writer.createStyle();
-        seaBlue.setForeground(new FillGround(IndexedColors.LIGHT_ORANGE, FillPatternType.SOLID_FOREGROUND));
-        seaBlue.setBorder(new Border(BorderStyle.THIN, IndexedColors.GREY_25_PERCENT));
-        seaBlue.setStyle(s -> {
-            s.setAlignment(HorizontalAlignment.CENTER);
-            s.setVerticalAlignment(VerticalAlignment.CENTER);
-        });
+        CellStyle seaBlue = writer.createStyle();
+        ExcelUtils.setForeground(seaBlue, new FillGround(IndexedColors.LIGHT_ORANGE, FillPatternType.SOLID_FOREGROUND));
+        ExcelUtils.setBorder(seaBlue, new Border(BorderStyle.THIN, IndexedColors.GREY_25_PERCENT));
+        seaBlue.setAlignment(HorizontalAlignment.CENTER);
+        seaBlue.setVerticalAlignment(VerticalAlignment.CENTER);
 
-        HeaderConfig headers = new HeaderConfig();
-
-        RowConfig title = new RowConfig();
-        title.add("学生信息统计表", CellRangeAddress.valueOf("A1:C2"));
-
-        RowConfig header = new RowConfig();
-        header.set("name", "姓名", CellRangeAddress.valueOf("A3:A4"), center)
-                .add("其他信息", CellRangeAddress.valueOf("B3:C3"), center);
-
-        RowConfig header2 = new RowConfig();
-        header2.set("age", "年龄", CellRangeAddress.valueOf("B4:B4"))
-                .set("address", "地址", CellRangeAddress.valueOf("H4:H4"))
-        ;
-
-        headers.add(title);
-        headers.add(header);
-        headers.add(header2);
-
-        System.out.println(headers.getRows());
+        HeaderConfig header = HeaderConfig.builder()
+                .addColumn("学生信息统计表", CellRangeAddress.valueOf("A1:C2"), null)
+                .addColumn("姓名", "name", CellRangeAddress.valueOf("A3:A4"), center)
+                .addColumn("其他信息", CellRangeAddress.valueOf("B3:C3"), center)
+                .addColumn("年龄", "age", CellRangeAddress.valueOf("B4:B4"), null)
+                .addColumn("地址", "address", CellRangeAddress.valueOf("H4:H4"), null);
 
         SheetConfig sheet = SheetConfig.of("SheetC",
                 list2.stream().map(DataRow::ofMap).collect(Collectors.toList()),
-                headers);
-        sheet.setHeaderStyle(seaBlue);
+                header);
+        sheet.configureDefaultHeaderStyle(seaBlue);
 
         writer.add(sheet).writeTo("/Users/chengyuxing/Downloads/datarow2");
     }
@@ -159,11 +146,11 @@ public class Tests {
     @Test
     public void writeTest2() throws IOException {
         ExcelWriter writer = Excels.bigWriter();
-        RowConfig title = new RowConfig();
-        title.add("表格1");
-        title.set("姓名", "测试者");
-        title.set("d", "时间");
-        SheetConfig sheet = SheetConfig.of("Sheet1", list.stream().map(DataRow::ofMap).collect(Collectors.toList()), title);
+        HeaderConfig header = HeaderConfig.builder()
+                .addColumn("表格1", null, null)
+                .addColumn("测试者", "姓名", null, null)
+                .addColumn("时间", "d", null, null);
+        SheetConfig sheet = SheetConfig.of("Sheet1", list.stream().map(DataRow::ofMap).collect(Collectors.toList()), header);
         writer.add(sheet).writeTo("/Users/chengyuxing/Downloads/aaaa");
     }
 
@@ -172,67 +159,51 @@ public class Tests {
 
         ExcelWriter writer = Excels.writer();
 
-        StyleConfig danger = writer.createStyle();
-        danger.setBorder(new Border(BorderStyle.DOUBLE, IndexedColors.RED));
+        CellStyle danger = writer.createStyle();
+        ExcelUtils.setBorder(danger, new Border(BorderStyle.DOUBLE, IndexedColors.RED));
 
-        StyleConfig warning = writer.createStyle();
-        warning.setBorder(new Border(BorderStyle.DOUBLE, IndexedColors.GREEN));
+        CellStyle warning = writer.createStyle();
+        ExcelUtils.setBorder(warning, new Border(BorderStyle.DOUBLE, IndexedColors.GREEN));
 
-        StyleConfig bold = writer.createStyle();
-        bold.setStyle(s -> {
-            Font font = writer.createFont();
-            font.setBold(true);
-            font.setItalic(true);
-            s.setFont(font);
-        });
+        CellStyle bold = writer.createStyle();
+        Font font = writer.createFont();
+        font.setBold(true);
+        font.setItalic(true);
+        bold.setFont(font);
 
-        StyleConfig center = writer.createStyle();
-        center.setStyle(s -> {
-            s.setAlignment(HorizontalAlignment.CENTER);
-            s.setVerticalAlignment(VerticalAlignment.CENTER);
-        });
+        CellStyle center = writer.createStyle();
+        center.setAlignment(HorizontalAlignment.CENTER);
+        center.setVerticalAlignment(VerticalAlignment.CENTER);
 
-        RowConfig rowConfig = new RowConfig();
-        rowConfig.add("随机数据统计表", CellRangeAddress.valueOf("A1:F2"), danger);
-        HeaderConfig header = new HeaderConfig();
-        RowConfig rowConfig1 = new RowConfig();
-        rowConfig1.set("d", "日期时间");
-        rowConfig1.set("编号", "序号");
-        rowConfig1.set("c", "分数");
-        rowConfig1.set("城市", "所在城市");
-        rowConfig1.set("姓名", "测试者");
-        rowConfig1.set("f", "状态");
-        header.add(rowConfig);
-        header.add(rowConfig1);
-
-        ObjectMapper JSON = new ObjectMapper();
-
-        String jsonHeader = JSON.writeValueAsString(header.toData());
-
-        System.out.println(jsonHeader);
-
-        HeaderConfig fromJson = HeaderConfig.fromData(JSON.readValue(jsonHeader, HeaderConfig.HeaderConfigData.class));
-        System.out.println(fromJson);
+        HeaderConfig header = HeaderConfig.builder()
+                .addColumn("随机数据统计表", CellRangeAddress.valueOf("A1:G2"), center)
+                .addColumn("日期时间", "d", CellRangeAddress.valueOf("A3"), null)
+                .addColumn("序号", "编号", null, null)
+                .addColumn("分数", "c", null, null)
+                .addColumn("所在城市", "城市", null, null)
+                .addColumn("测试者", "姓名", null, null)
+                .addColumn("状态", "f", null, null)
+                .addColumn("公式列", "{{([c]+[编号])/3}}", null, null);
 
         List<DataRow> data = list.stream().map(DataRow::ofMap).collect(Collectors.toList());
-        SheetConfig sheetConfig = SheetConfig.of("sheet100", data, fromJson);
-        sheetConfig.setHeaderStyle(bold);
-        sheetConfig.setCellAttr((row, key, coord) -> {
+        SheetConfig sheetConfig = SheetConfig.of("sheet100", data, header);
+        sheetConfig.configureDefaultHeaderStyle(bold);
+        sheetConfig.configureDataCellAttributes((row, key, coord) -> {
             // c字段大于700则添加红框
             if (key.equals("c") && (double) row.get("c") > 700) {
-                CellAttr attr = new CellAttr();
-                attr.setCellStyle(danger);
+                CellAttributes attr = new CellAttributes();
+                attr.configureStyle(danger);
                 return attr;
             }
             // 第一行和第五行添加绿框
             if (coord.getX() == 0 || coord.getX() == 5) {
-                CellAttr attr = new CellAttr();
-                attr.setCellStyle(warning);
+                CellAttributes attr = new CellAttributes();
+                attr.configureStyle(warning);
                 return attr;
             }
             return null;
         });
-        writer.add(sheetConfig).writeTo("/Users/chengyuxing/Downloads/sxxx");
+        writer.add(sheetConfig).writeTo("/Users/chengyuxing/Downloads/sxxx2");
     }
 
     @Test
@@ -257,20 +228,18 @@ public class Tests {
                     .collect(Collectors.toList());
             SheetConfig sheet = SheetConfig.of("sheet1", rows);
 
-            StyleConfig center = writer.createStyle();
-            center.setStyle(s -> {
-                s.setAlignment(HorizontalAlignment.CENTER);
-                s.setVerticalAlignment(VerticalAlignment.CENTER);
+            CellStyle center = writer.createStyle();
+            center.setAlignment(HorizontalAlignment.CENTER);
+            center.setVerticalAlignment(VerticalAlignment.CENTER);
 
-            });
-            center.setBorder(new Border(BorderStyle.DOUBLE, IndexedColors.GREEN));
+            ExcelUtils.setBorder(center, new Border(BorderStyle.DOUBLE, IndexedColors.GREEN));
 
-            sheet.setCellAttr((d, f, c) -> {
-                CellAttr attr = new CellAttr();
+            sheet.configureDataCellAttributes((d, f, c) -> {
+                CellAttributes attr = new CellAttributes();
                 if (f.equals("id") && Objects.equals(14, d.get("id"))) {
                     int start = c.getX() + 1;
-                    attr.setCellRangeAddress(new CellRangeAddress(start, start + 5, 0, 2));
-                    attr.setCellStyle(center);
+                    attr.setCellRangeAddress(new CellRangeAddress(start, start + 5, 0, 2).formatAsString());
+                    attr.configureStyle(center);
                 }
                 return attr;
             });
@@ -295,5 +264,41 @@ public class Tests {
             writer.addRow(sheet, row.values());
             writer.writeTo("/Users/chengyuxing/Downloads/abcdef.xlsx");
         }
+    }
+
+    @Test
+    public void testA() throws JsonProcessingException {
+        ObjectMapper JSON = new ObjectMapper();
+
+        HeaderConfig header = HeaderConfig.builder()
+                .addColumn("2026综合年度报表", new CellRangeAddress(0, 1, 0, 9), null)
+                .addColumn("年龄", "age", new CellRangeAddress(2, 2, 0, 0), null)
+                .addColumn("姓名", "name", null, null)
+                .addColumn("家庭住址", "address", null, null);
+
+        System.out.println(header);
+        System.out.println(JSON.writeValueAsString(header));
+    }
+
+    @Test
+    public void testB() throws JsonProcessingException {
+        ObjectMapper JSON = new ObjectMapper();
+        List<HeaderConfig.DataNode> nodes = new ArrayList<>();
+        HeaderConfig.DataNode title = HeaderConfig.DataNode.of("title", null, "2026综合年度报表");
+        HeaderConfig.DataNode age = HeaderConfig.DataNode.of("age", "title", "年龄", "age");
+        HeaderConfig.DataNode address = HeaderConfig.DataNode.of("address", "title", "家庭住址", "address");
+        HeaderConfig.DataNode name = HeaderConfig.DataNode.of("name", "title", "姓名", "name");
+        nodes.add(title);
+        nodes.add(age);
+        nodes.add(address);
+        nodes.add(name);
+
+        Tree<HeaderConfig.DataNode, String> tree = new Tree<>(nodes);
+        HeaderConfig header = HeaderConfig.ofTree(tree);
+        String json = JSON.writeValueAsString(header);
+        System.out.println(json);
+        HeaderConfig headerFromJson = JSON.readValue(json, HeaderConfig.class);
+        System.out.println(headerFromJson);
+        System.out.println(JSON.writeValueAsString(tree.toFlat()));
     }
 }
