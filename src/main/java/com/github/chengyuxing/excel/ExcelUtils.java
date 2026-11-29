@@ -101,7 +101,8 @@ public class ExcelUtils {
     }
 
     public static boolean isFormulaTemplate(String s) {
-        return s.startsWith(FORMULA_PREFIX) && s.endsWith(FORMULA_SUFFIX);
+        String ts = s.trim();
+        return ts.startsWith(FORMULA_PREFIX) && ts.endsWith(FORMULA_SUFFIX);
     }
 
     public static String parseFieldFormula(String formula, Map<String, Integer> fieldIndexes, int rowNumber) {
