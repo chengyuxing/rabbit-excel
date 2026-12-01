@@ -8,7 +8,7 @@
   <dependency>
       <groupId>com.github.chengyuxing</groupId>
       <artifactId>rabbit-excel</artifactId>
-      <version>4.4.4</version>
+      <version>4.4.5</version>
   </dependency>
   ```
 
